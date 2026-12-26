@@ -674,10 +674,9 @@ workflow file is, or a merge commit GitHub has not made yet is an error: re-run 
 did change a pin back: pin the default branch's release, or rebase onto the default branch. Its check
 "Harness pin check / Pin not older than the base" belongs in the default branch ruleset beside "Final
 verdict", once the caller is on the default branch
-([SETUP-GUIDE 1.8](SETUP-GUIDE.md#18-make-final-verdict-the-required-check)). The ruleset binds a
-required check by name and app (GitHub Actions, 15368), and every workflow job is that app, so a job in a
-pull request with the same name could report it: the pin check and WF-01 refuse such a job, and an
-organisation ruleset that requires the workflow is the full answer. An intentional rollback of the
+([SETUP-GUIDE 1.8](SETUP-GUIDE.md#18-make-final-verdict-the-required-check)). The pin check and WF-01
+refuse a job that could stand in for this check, and an organisation ruleset that requires the workflow
+is the full answer. An intentional rollback of the
 harness passes it: a pull request opened by a person (not a bot or agent login) with the label `harness-pin-rollback`, whose latest commit someone other than the author with write access or more approved (an approval of an earlier commit does not count; Triage can add labels, so the label alone is no approval). The approver is a person, as the author is (not a bot or a login in `HARNESS_AGENT_LOGINS` or
 `HARNESS_FULL_DRAFT_AUTHORS`). An approval does not start the check: a person must then re-run the failed
 check. Right after an upgrade on the default branch the check can fail by mistake (GitHub updates the
@@ -1920,8 +1919,7 @@ the new `rollout.yml` entries and CODEOWNERS lines are added, and the check id i
    then `t=$(mktemp -d); ~/.venvs/harness/bin/python -m harnesslib scan-prep --dir ../../../APP --scope-all
    --copies-out "$t/copies" --attributes-out "$t/attrs" --manifest "$t/prep.json"` (it changes nothing in
    APP; no output means nothing to do). A line "is utf-16-le: scanned as UTF-8" (or another UTF-16 or UTF-32 form) names a file that
-   PR-04 now reads on every pull request, whether the pull request touches it or not (an SSMS script, a
-   PowerShell `>` output): an old secret in it blocks every pull request from the bump on, and secrets
+   PR-04 now reads on every pull request, whether the pull request touches it or not: an old secret in it blocks every pull request from the bump on, and secrets
    have no exception route. Look in each one for a password, key or connection string; rotate and remove
    it, or save the file as UTF-8. A line "file not scannable" names a file with a text or source name
    that holds NUL bytes and no text: the bump pull request can be green, but the first push run on the
@@ -2010,8 +2008,9 @@ the new `rollout.yml` entries and CODEOWNERS lines are added, and the check id i
    part included: run `install-callers` again, never edit them). `install-callers --apply` also writes
    the release's `verdict` job (it gained `shell: bash`); do not edit it. A Dependabot pin bump from
    beta.4 moves only the pin, so it fails WF-01 (`verdict differs from the template job`) and the pin
-   check until a person runs `install-callers --version 4.0.0-beta.5 --apply` on the bump pull
-   request's branch and pushes; only then merge it. A gate caller with a workflow-level `env` or
+   check. Never push onto the Dependabot branch: a person makes a new branch from the default branch,
+   runs `install-callers --version 4.0.0-beta.5 --apply` there, opens their own pull request and closes
+   the Dependabot one. A gate caller with a workflow-level `env` or
    `defaults` fails WF-01 and the pin check: take them out. The gate job must keep the id `harness`:
    `install-callers` refuses another id and says what to rename.
    Before that pull request merges, create the label `harness-pin-rollback` by hand (GH-BASELINE requires
@@ -2502,8 +2501,9 @@ never by people. The agent hooks in
 - Semgrep and CodeQL find known patterns only; a security test the team did not write proves nothing.
 - Without GitHub Code Security there is no CodeQL and no dependency review; without Secret Protection no
   push protection on private repos.
-- A pull request can carry a fake "Final verdict" posted by another workflow; GH-GATEPROOF finds it the
-  next night, only an organisation required workflow prevents it.
+- The required check is matched by name, so a ruleset alone cannot prove that the harness reported it;
+  GH-GATEPROOF checks every merge the next night, and only an organisation required workflow prevents
+  it.
 - Without Azure there is no SMS, voice or escalation, and no Entra or Azure activity alerts.
 - A change to the Entra diagnostic setting is not in any subscription's Activity Log: EST-08 checks it
   nightly, not in minutes.

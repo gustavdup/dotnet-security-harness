@@ -22,9 +22,6 @@ changes in any position (3.4.0 does), and each one is listed under its "Breaking
   checked image" holds the token and runs no file of the checkout (with a fixed shell and `PATH` as
   defense in depth). Both steps still run on one runner, so this is not a job boundary. Job and check names are
   unchanged. Harness repo only; product repos are not affected.
-- **The harness repo's own PR-07-BASICAUTH warn window runs to 2027-01-21**, as in the settings
-  template (review b5 A, PR-07-BASICAUTH): `harness/config/rollout.yml` still said 2026-12-28, so the
-  harness repo's gate would have blocked on this check from 28 Dec. Harness repo only.
 - **Integrity: long pull requests are read in full** for the hidden-character and phrase checks (250
   commits or more).
 - **Integrity: a dated warn entry made weaker counts as weakening**: moving it later, removing it, or
@@ -37,8 +34,9 @@ changes in any position (3.4.0 does), and each one is listed under its "Breaking
   request as self-improvement activity; `status` and `doctor` print "credentials: not needed while
   off"; the default install no longer adds the self-improvement callers; the setup guide is updated for
   beta.5.
-- **Release notes of 4.0.0-beta.5 corrected** (review b5 C): the "Fixed" entries say what was wrong and
-  what the fix does, without the inputs that showed each weakness. The upgrade list from beta.4 (here
+- **Release notes of 4.0.0-beta.5 corrected** (review b5 C): the beta.5 "Fixed" and "Breaking changes"
+  entries say what was wrong and what the fix does, without the inputs that showed each weakness, and
+  the limits still open in this release are stated at effect level here and in USING. The upgrade list from beta.4 (here
   and in USING section 11) puts the public-repo `pull_request_target` policy and `unicode-report` before
   the first `repo-baseline plan --apply`, which makes the pin check and the Integrity verdict required at
   once (old steps 15 and 18 are merged into the new step 15, so the list has 18 steps); step 7 gives the
@@ -46,7 +44,16 @@ changes in any position (3.4.0 does), and each one is listed under its "Breaking
   release 7") and names PR-07-DOCKER as the second new check name; the Copilot cloud agent engine is
   set up with `roles.code.provider: copilot` and a top-level `provider` that is not Copilot.
 
-## 4.0.0-beta.5 (unreleased)
+### Breaking changes
+
+- None so far. A pull request that adds one lists it here.
+
+### Upgrading from 4.0.0-beta.5
+
+1. No step so far: bump the pin with `install-callers --version 4.0.0-beta.6 --apply` (USING section
+   11). A pull request that needs an upgrade step adds it here.
+
+## 4.0.0-beta.5 (25 Dec 2026)
 
 ### Added
 
@@ -356,10 +363,9 @@ changes in any position (3.4.0 does), and each one is listed under its "Breaking
   included (before: a ValueError, TypeError or RecursionError, which stopped
   the guard with a crash, still a refusal). Android `dex`/`dey` files are in the sniff list (M2). A
   changed Python file saved with a UTF-8 byte order mark is no longer refused as not parsing (M3).
-- **An edited harness record comment is not trusted** (R2; SELF-IMPROVEMENT.md section 7): anyone with
-  write access can edit the harness bot's record comments on a task issue (the author stays the bot),
-  and an edited record was read as the harness wrote it, so it could lift a limit stop or reset the
-  counted spend and wall time. A record comment
+- **An edited harness record comment is not trusted** (R2; SELF-IMPROVEMENT.md section 7): a harness record
+  comment changed after the harness wrote it was still read as the harness's record, so it could lift a
+  limit stop or reset the counted spend and wall time. A record comment
   edited after the harness wrote it now never lowers a limit or lifts a stop: an edited start, resume,
   re-plan, ready, plan or Dependabot record resets and unlocks nothing, an edited stop stays a stop, and
   the task stops with the new reason `record_edited` (the stop links each edited comment, the push job
@@ -398,9 +404,9 @@ changes in any position (3.4.0 does), and each one is listed under its "Breaking
   repeated key. An agent change to a YAML file that the safe YAML reader cannot read (a custom tag
   such as `!Ref`, a template with `{{ }}` that is not YAML) is refused. A changed Python file the guard
   cannot parse is `unreadable` (before, the repeated-definition rule did not judge it).
-- **A plain text file that starts like a binary is scanned for secrets** (review 11 SEC11-2): Gitleaks
-  dir mode skips a file whose first bytes look like a binary file signature, so a secret in a text file
-  that starts that way was not found in the tree. scan-prep now writes such a file to the
+- **Text files that dir mode skipped by their content are scanned for secrets** (review 11 SEC11-2):
+  Gitleaks dir mode skips some files by their first bytes, so a secret in such a text file was not found
+  in the tree. scan-prep now writes such a file to the
   encoded folder too (with the 64 KiB blank first line); a secret both scans find counts once. The
   README says which scan covers what: git mode finds a text secret when a commit adds it, dir mode
   and the copies one already in the tree.
@@ -435,9 +441,8 @@ changes in any position (3.4.0 does), and each one is listed under its "Breaking
   by the settings loader (`policy.load_yaml`, which reads the settings folder) and by the release
   config reader (`harness/config/release.yml`); a second `<<:` merge key in one mapping counts too; add-only changes (`new-gate`, `repo-config`) are
   judged on the parsed YAML. `harness/config/release.yml` and every `estate.yml` are agent-locked.
-- **A file saved as UTF-16 or UTF-32 is scanned** (review 10 FR10-1): Gitleaks (PR-04) and Semgrep
-  (PR-02, PR-02-HX, PR-05) read bytes, so a secret or an injection sink in such a file passed as clean,
-  and git mode read the blob as binary. A new step, `python -m harnesslib scan-prep`, runs first in the
+- **Files in other text encodings are scanned** (review 10 FR10-1): Gitleaks (PR-04) and Semgrep
+  (PR-02, PR-02-HX, PR-05) read bytes, so some text files were not scanned as text. A new step, `python -m harnesslib scan-prep`, runs first in the
   gate's secrets and Semgrep jobs, the Full security scan and `validate/run-local.sh`: it rewrites
   every UTF-16 or UTF-32 file as UTF-8 in the scanner's throwaway checkout, and writes a UTF-8 copy of
   every such blob the commits in the range add or change, which Gitleaks scans in a third run
@@ -470,8 +475,8 @@ changes in any position (3.4.0 does), and each one is listed under its "Breaking
   quote, a tab or a backslash is scanned too, and its message says when the secret is in a file git
   shows as binary.
 - **The `file_not_scannable` message and fix hint** say to give a binary file a name that is not a
-  text or source extension, not only to save it as UTF-8. The README notes the one encoding scan-prep
-  cannot detect (EBCDIC and other code pages without ASCII letters).
+  text or source extension, not only to save it as UTF-8. The README notes a known limit of scan-prep's
+  encoding detection.
 - **Two Issues panels failed to parse** on the Harness health dashboard: "Issues that need a person, and
   why" and "Open harness issues (oldest first)" read the column `title`, a Kusto reserved word. The
   column is now `issue_title`, and the offline dashboard check (`build_dashboard.lint`, run on every panel
@@ -506,9 +511,8 @@ changes in any position (3.4.0 does), and each one is listed under its "Breaking
   `test_versions.py` compared the files with a fixed job count, which made a repo-config fix such as
   a new Dependabot entry impossible for an agent. They now check that `dependabot.yml` and `updates.yml` agree.
 - **No file is skipped by the secret scan for its name** (review of #316). `[extend] useDefault = true`
-  brought Gitleaks' default path allowlist into every PR-04 scan, so secrets in the files it lists
-  (images, documents, binaries, fonts, lock files, vendored library folders and others) were not
-  reported, and the NUL-free copies of such files were written, then skipped. The harness config now
+  brought Gitleaks' default path allowlist into every PR-04 scan, so secrets in the files it lists were
+  not reported, and the NUL-free copies of such files were written, then skipped. The harness config now
   extends `PR-04-gitleaks/default/gitleaks.toml`, a vendored copy of
   Gitleaks v8.30.1's default config (source and sha256 in its header, a test rebuilds the upstream bytes)
   whose path allowlist keeps only `.git`, in the gate's git, dir and encoded scans, the Full security
@@ -522,9 +526,9 @@ changes in any position (3.4.0 does), and each one is listed under its "Breaking
   `package.json` or `package-lock.json`). Both config files are agent-locked; HX-BOTPR also flags a
   changed or removed `extend.path` and a Gitleaks rule changed under the same id.
 - **A label change never moves a stopped task on** (FR12-4; SELF-IMPROVEMENT.md "Re-planning" and
-  section 7): the judge read a task's state from its labels, so label changes by someone with Triage
-  access could take a stopped task (a limit or `record_edited` stop included) on through the AI review,
-  past the spend limit, to ready and done. A task's state now comes from the harness's records: a stop in
+  section 7): the judge read a task's state from its labels, so a label change could take a stopped task
+  (a limit or `record_edited` stop included) on through the AI review, past the spend limit, to ready
+  and done. A task's state now comes from the harness's records: a stop in
   effect is needs-human whatever the labels say, and work is going on when the newest start, resume, stop
   or re-plan record is a start or resume. Every step that moves a task on (the judge, apply-review,
   marking ready, done, the push, the code role, the cloud-agent hand-off and its run approval) first asks
@@ -672,11 +676,10 @@ changes in any position (3.4.0 does), and each one is listed under its "Breaking
 - **A settings file with a key written twice no longer loads** (SEC10-4): the settings loader now
   refuses a repeated key in one mapping (before, the last copy silently won). The check that reads
   the file reports ERROR until the repeated key is removed.
-- **PR-04 reads every file name** (review of #316): images, fonts, office files, `.bin`, `.exe`, lock
-  files, library-style `.js` names and any committed `node_modules`, `bower_components` or vendor
-  folder are scanned now, in the tree on every pull request, not only in its commits. A secret there
-  now fails PR-04; a third-party file in a committed `node_modules` can give a finding of its own (two
-  seen in 503 packages: key pins in a `.d.ts` comment, a key fingerprint in a README).
+- **PR-04 reads every file name** (review of #316): the files Gitleaks' default path allowlist skipped,
+  committed dependency folders included, are scanned now, in the tree on every pull request, not only
+  in its commits. A secret there now fails PR-04, and a third-party file in a committed dependency
+  folder can give a finding of its own (upgrade step 10).
 - **The local hook needs Gitleaks 8.25 or later** (was 8.19): its rules use `[[allowlists]]` and the
   vendored default rules ask for 8.25. An older Gitleaks prints the loud "not checked" warning and lets
   the commit through, as before for a version the hook cannot drive.
@@ -793,8 +796,7 @@ changes in any position (3.4.0 does), and each one is listed under its "Breaking
    then `t=$(mktemp -d); ~/.venvs/harness/bin/python -m harnesslib scan-prep --dir ../../../APP --scope-all
    --copies-out "$t/copies" --attributes-out "$t/attrs" --manifest "$t/prep.json"` (it changes nothing in
    APP; no output means nothing to do). A line "is utf-16-le: scanned as UTF-8" (or another UTF-16 or UTF-32 form) names a file that
-   PR-04 now reads on every pull request, whether the pull request touches it or not (an SSMS script, a
-   PowerShell `>` output): an old secret in it blocks every pull request from the bump on, and secrets
+   PR-04 now reads on every pull request, whether the pull request touches it or not: an old secret in it blocks every pull request from the bump on, and secrets
    have no exception route. Look in each one for a password, key or connection string; rotate and remove
    it, or save the file as UTF-8. A line "file not scannable" names a file with a text or source name
    that holds NUL bytes and no text: the bump pull request can be green, but the first push run on the
