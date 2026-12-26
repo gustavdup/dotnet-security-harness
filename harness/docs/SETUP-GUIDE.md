@@ -444,7 +444,7 @@ RB=../dotnet-azure-security-harness/harness/github/repo-baseline/repo-baseline
    `baseline-default-branch` with "Final verdict" as the required check, bound to the GitHub Actions
    app (`integration_id` 15368), and `baseline-code-owner-review` with the approvals and code-owner
    review. Two more required checks, "Harness pin check / Pin not older than the base" and
-   "Integrity verdict (base checked)", show as a note "Integrity required checks not added yet": they
+   "Integrity verdict (base checked)" (Integrity add-on), show as a note "Integrity required checks not added yet": they
    are added only once `pin-check.yml` and the `integrity-verdict` job are on the default branch
    (after the pull request of 1.9; see 1.8 step 3), because a required check that never reports holds
    every pull request. Dependabot alerts and security updates; Actions permissions (read-only
@@ -649,8 +649,9 @@ repo-baseline (1.3) does this. To check or do it by hand:
    real gate run, and the organisation required workflow below prevents it. See [What "Final verdict" proves](../README.md#required-check-trust).
 2. Tick "Require branches to be up to date before merging".
 3. After the pull request of 1.9 is merged (not before), also add
-   `Harness pin check / Pin not older than the base` and `Integrity verdict (base checked)`, both with
-   source **GitHub Actions**. In a public repository first allow `pull_request_target` for
+   `Harness pin check / Pin not older than the base` and, with the Integrity add-on (it ships in this
+   release's tree), `Integrity verdict (base checked)`, both with source **GitHub Actions** (without
+   the add-on the plan never adds it; added by hand it never reports and holds every pull request). In a public repository first allow `pull_request_target` for
    `pin-check.yml` (below). With repo-baseline: run `plan --apply` again; it adds both on its own once
    `pin-check.yml` and the `integrity-verdict` job of `pr-gate.yml` are on the default branch
    ([INTEGRITY.md](INTEGRITY.md) explains the Integrity verdict). Do not list either in `branch_ruleset.required_status_checks` of `.harness/baseline.toml`: a
@@ -678,7 +679,7 @@ failed. Do not make them required: "Final verdict" applies the same rules and al
 results, skipped tests and ERROR.
 
 **Check:** open any pull request. The merge box lists "Final verdict" as required, and after step 3
-also "Harness pin check / Pin not older than the base" and "Integrity verdict (base checked)".
+also "Harness pin check / Pin not older than the base" and "Integrity verdict (base checked)" (Integrity add-on).
 
 **Recommended for a repo in an organisation: require the gate as a workflow.** An organisation
 ruleset can "Require workflows to pass before merging" and name a workflow file in another repo
@@ -904,8 +905,10 @@ steps in this order; each is safe on its own. Not yet proven end to end on a liv
    `copilot-setup-steps.yml` (into .github/workflows) and `harness-self-improve.agent.md` (into
    .github/agents).
 3. **Merge them by pull request**, with the two self-improvement callers, which the default install
-   (1.1) leaves out. From the harness clone, with the app checkout beside it on the branch of this pull
-   request and clean (install-callers refuses uncommitted changes: commit the staged files first):
+   (1.1) leaves out. From the harness clone checked out at the release the repo pins (install-callers
+   re-pins every caller to the clone's release and refuses a clone not at a release tag), with the app
+   checkout beside it on the branch of this pull request and clean (install-callers refuses uncommitted
+   changes: commit the staged files first):
    ```sh
    python3.12 harness/bin/install-callers --repo-dir ../APP --self-improve
    python3.12 harness/bin/install-callers --repo-dir ../APP --self-improve --apply
@@ -2382,7 +2385,7 @@ Part 1, GitHub
 - [ ] Tier variables set to match what was bought
 - [ ] Rollout dates set from the real backlog counts
 - [ ] Harness pull request merged, "Final verdict" green on the default branch
-- [ ] The required checks are "Final verdict", "Harness pin check / Pin not older than the base" and "Integrity verdict (base checked)" (the last two added by `plan --apply` after the harness pull request is merged), plus the code scanning rule where Code Security is on; no individual job is required
+- [ ] The required checks are "Final verdict", "Harness pin check / Pin not older than the base" and, with the Integrity add-on, "Integrity verdict (base checked)" (the last two added by `plan --apply` after the harness pull request is merged), plus the code scanning rule where Code Security is on; no individual job is required
 - [ ] repo-watch first run done by hand after Teams is connected (1.7); its post read
 - [ ] After the first nightly: GH-ACCESS baseline reviewed and `baseline_recorded_at` committed to `.harness/accepted-access.yml` before the second night
 - [ ] UptimeRobot heartbeats, production SMS monitor, exposure keyword monitors (optional)

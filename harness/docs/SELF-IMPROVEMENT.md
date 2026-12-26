@@ -466,8 +466,11 @@ the next run. What was in flight stays as it was, and nothing moves it while off
    off (opened by a person, not a bot or agent account); a commit pushed to a leftover agent pull
    request is reported, whoever it names. A pull request opened by `github-actions[bot]` (any
    workflow's job token, such as the team's own version bump) counts only with a harness sign: a
-   `harness-si/` branch, the harness mark, the `harness-si` label or a body naming a task issue. The
-   harness App's login counts on its own.
+   `harness-si/` branch, the harness mark on a `harness-si/` or `copilot/` branch, the `harness-si`
+   label, or a body naming a task issue (a named issue that cannot be read ends the check in ERROR,
+   never quiet). The harness never opens a pull request with the job token. The harness App's login
+   counts on its own when it is listed in `HARNESS_SI_WRITER_LOGINS`. Naming `github-actions[bot]`
+   there does not bring the old rule back.
 6. **Name every account an agent uses.** List in `HARNESS_AGENT_LOGINS` every machine user, and the
    owner of every token, that an agent works with. An agent using a person's token looks like that
    person, and that person's pull requests can then be taken for their own.

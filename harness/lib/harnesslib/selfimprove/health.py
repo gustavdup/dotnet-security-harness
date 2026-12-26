@@ -382,10 +382,13 @@ def off_notes(s: dict) -> list:
 
 
 def quiet_off(s: dict) -> bool:
-    """Switched off, known to be off, and not enabled in the settings (C7): nothing runs, so the
-    credentials are not needed and the token date is no reminder. status shows one line, doctor
-    keeps the names in its notes."""
-    return s.get("switch") != "on" and not s.get("enabled") and s.get("switch_reason") != "switch_unreadable"
+    """Switched off, known to be off, and not enabled in settings that were read (C7): nothing runs, so
+    the credentials are not needed and the token date is no reminder. status shows one line, doctor
+    keeps the provider's secret name in its notes. A switch that could not be read, or settings that
+    could not be read (setup's report sets settings_unreadable and shows the defaults), keep the full
+    output: the tool does not know it is off."""
+    return (s.get("switch") != "on" and not s.get("enabled") and s.get("switch_reason") != "switch_unreadable"
+            and not s.get("settings_unreadable"))
 
 
 def text(s: dict) -> str:
@@ -678,8 +681,10 @@ def harness_pr(client, repo: str, pr: dict, item: dict, writers, agents=None, ex
     (exempt_people; misuse() never exempts: a merge by a harness identity is misuse whoever wrote it).
     authors: the logins whose authorship alone ties a pull request to the harness (default: writers).
     activity_while_off leaves out github-actions[bot] (C1): any workflow's job token opens pull requests
-    as that login, and every pull request the harness opens also has a harness-si/ branch, the mark and
-    the label."""
+    as that login, and the harness never opens a pull request with the job token (the runner's are on
+    harness-si/, opened by the App). The mark counts only on a harness-si/ or copilot/ branch
+    (ghfacts.pr_issue_number). A named issue that cannot be read (other than 404) raises: an unread
+    issue is never taken as "not a task" (the check ends ERROR for the night)."""
     login = str((item.get("user") or pr.get("user") or {}).get("login", ""))
     authors = writers if authors is None else authors
     if (ghfacts.pr_issue_number(pr) is not None or login in authors
@@ -690,8 +695,10 @@ def harness_pr(client, repo: str, pr: dict, item: dict, writers, agents=None, ex
     for ref in list(dict.fromkeys(_ISSUE_REF.findall(str(pr.get("body") or item.get("body") or ""))))[:5]:
         try:
             issue = client.request("GET", f"/repos/{repo}/issues/{ref}") or {}
-        except ghmod.GitHubError:
-            continue
+        except ghmod.GitHubError as exc:
+            if exc.status == 404:
+                continue          # no such issue: names no task
+            raise                 # unread is not "not a task" (fail closed: HX-SELFIMPROVE ERROR)
         if ghfacts.is_task_issue(issue, writers):
             names_task = True
             break

@@ -159,7 +159,7 @@
      "text": "Commit the files init wrote (.harness/baseline.toml, owners.yml, the CODEOWNERS block, .githooks/, the Directory.Build.targets import). Do not apply yet: the apply comes after the setup pull request merges (1.8)."
     }
    ],
-   "success": "init asked for the code owners (GitHub user logins, at least one; with one, a fallback). The plan lists two default branch rulesets, baseline-default-branch with \"Final verdict\" required and baseline-code-owner-review with the approvals and code owner review, and a note that \"Harness pin check / Pin not older than the base\" and \"Integrity verdict (base checked)\" are not added yet (they come with the apply in 1.8); then Dependabot alerts and security updates, Actions permissions, the dev, prod and harness-main environments, and HARNESS_GATE_BRANCHES.",
+   "success": "init asked for the code owners (GitHub user logins, at least one; with one, a fallback). The plan lists two default branch rulesets, baseline-default-branch with \"Final verdict\" required and baseline-code-owner-review with the approvals and code owner review, and a note that \"Harness pin check / Pin not older than the base\" and, with the Integrity add-on, \"Integrity verdict (base checked)\" are not added yet (they come with the apply in 1.8); then Dependabot alerts and security updates, Actions permissions, the dev, prod and harness-main environments, and HARNESS_GATE_BRANCHES.",
    "if_fails": "init warns that one person is both code owners: fine for a test repo only. A user or team without write access is refused: give it write access first.",
    "see": [
     "#setup-13-repo-settings-with-repo-baseline",
@@ -288,7 +288,7 @@
    "title": "Apply the repo rules: the required checks",
    "who": "repo admin",
    "time": "10 minutes",
-   "why": "From now on nothing merges into the default branch without a passing \"Final verdict\", \"Harness pin check / Pin not older than the base\" and \"Integrity verdict (base checked)\" from GitHub Actions. Applied before the merge, the setup pull request could not merge: the last two are added only once pin-check.yml and the integrity-verdict job are on the default branch.",
+   "why": "From now on nothing merges into the default branch without a passing \"Final verdict\", \"Harness pin check / Pin not older than the base\" and, with the Integrity add-on, \"Integrity verdict (base checked)\" from GitHub Actions. Applied before the merge, the setup pull request could not merge: the last two are added only once pin-check.yml and the integrity-verdict job are on the default branch.",
    "needs": [
     "1.7 merged"
    ],
@@ -305,8 +305,8 @@
      "cmd": "RB=../dotnet-azure-security-harness/harness/github/repo-baseline/repo-baseline\npython3.12 $RB --config .harness/baseline.toml verify --repo OWNER/APP"
     }
    ],
-   "success": "Every verify row says PASS (or SKIPPED with a reason). Any pull request's merge box lists \"Final verdict\", \"Harness pin check / Pin not older than the base\" and \"Integrity verdict (base checked)\" as required.",
-   "if_fails": "A verify row says ERROR \"could not read\": run verify as a repo admin. The required checks must be exactly Final verdict, Harness pin check / Pin not older than the base and Integrity verdict (base checked), each with source GitHub Actions; the last two are missing when pin-check.yml or the integrity-verdict job is not on the default branch yet ([Setup guide: Make \"Final verdict\" the required check](#setup-18-make-final-verdict-the-required-check)).",
+   "success": "Every verify row says PASS (or SKIPPED with a reason). Any pull request's merge box lists \"Final verdict\", \"Harness pin check / Pin not older than the base\" and (Integrity add-on) \"Integrity verdict (base checked)\" as required.",
+   "if_fails": "A verify row says ERROR \"could not read\": run verify as a repo admin. The required checks must be exactly Final verdict, Harness pin check / Pin not older than the base and, with the Integrity add-on, Integrity verdict (base checked), each with source GitHub Actions; the last two are missing when pin-check.yml or the integrity-verdict job is not on the default branch yet ([Setup guide: Make \"Final verdict\" the required check](#setup-18-make-final-verdict-the-required-check)).",
    "see": [
     "#setup-18-make-final-verdict-the-required-check",
     "#setup-13-repo-settings-with-repo-baseline",
@@ -443,7 +443,7 @@
      "cmd": "harness/azure/setup.sh self-improve settings"
     },
     {
-     "label": "Add the two self-improvement callers, which the default install leaves out (from the harness clone; the app checkout on the branch of the staged files, committed: install-callers needs a clean checkout)",
+     "label": "Add the two self-improvement callers, which the default install leaves out (from the harness clone checked out at the release the repo pins: install-callers re-pins every caller to that release; the app checkout on the branch of the staged files, committed: install-callers needs a clean checkout)",
      "cmd": "python3.12 harness/bin/install-callers --repo-dir ../APP --self-improve\npython3.12 harness/bin/install-callers --repo-dir ../APP --self-improve --apply"
     },
     {
