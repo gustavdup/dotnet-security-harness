@@ -246,6 +246,8 @@ def test_13_unreadable_base_fails_closed_unless_rollout_only(tmp_path, config_di
     assert "could not be read" in " ".join(A.mode_change_lines(asdict(v)))
     v = _v(tmp_path, config_dir, base_rollout=bad, rollout_only=True)
     assert _row(v, "PR-06").outcome == "WARN"
+    text = " ".join(A.mode_change_lines(asdict(v)))
+    assert "changes only rollout.yml, so this run used its modes" in text and "judged every failing check as block" not in text
 
     # One base entry that does not parse: only that check blocks.
     base = _base(config_dir, {"PR-06": {"mode": "sometimes"}})

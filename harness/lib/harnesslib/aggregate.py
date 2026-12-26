@@ -116,6 +116,7 @@ class Verdict:
     # loosens, rollout_only}), and why the base commit's rollout.yml could not be read ('' when it could).
     mode_changes: list[dict] = field(default_factory=list)
     base_rollout_error: str = ""
+    rollout_only: bool = False   # the pull request changes only the settings rollout.yml (its own modes judged it)
     tiers: dict = field(default_factory=dict)
     run_id: str = ""
     commit: str = ""
@@ -209,7 +210,7 @@ def mode_change_lines(verdict: dict) -> list[str]:
     out = []
     err = str((verdict or {}).get("base_rollout_error") or "")
     changes = [m for m in (verdict or {}).get("mode_changes") or [] if isinstance(m, dict) and m.get("loosens")]
-    only = any(m.get("rollout_only") for m in changes)
+    only = bool((verdict or {}).get("rollout_only")) or any(m.get("rollout_only") for m in changes)
     if err:
         out.append(f"The base commit's rollout.yml could not be read ({err}). "
                    + ("This pull request changes only rollout.yml, so this run used its modes. A code owner must review it."
@@ -392,6 +393,7 @@ def aggregate(
     if base_rollout is not None:
         # R2: the same agent-added registry on both sides, whatever the caller passed; only rollout.yml differs.
         base_rollout = replace(base_rollout, agent_added=dict(rollout.agent_added))
+        v.rollout_only = bool(rollout_only)
         if base_rollout.unreadable:
             v.base_rollout_error = base_rollout.unreadable[:300]
     shown_gates: dict[str, P.Gate] = {}
