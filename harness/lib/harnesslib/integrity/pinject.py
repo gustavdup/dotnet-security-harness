@@ -374,6 +374,8 @@ def events_of(ctx) -> tuple[list, str]:
         listed = prclass.commits(ctx.gh, ctx.repo_name, ctx.number, event)
     except ApiError as exc:
         return events, f"the commit messages could not be read ({exc})"
+    if not listed:
+        return events, "the commit messages could not be read (no commit listed; a pull request always has one)"
     for c in listed:
         sha = str(c.get("sha") or "")[:7]
         events.append((f"commit {sha} message", str((c.get("commit") or {}).get("message") or "")))

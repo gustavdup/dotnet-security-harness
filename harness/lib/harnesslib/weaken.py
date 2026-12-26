@@ -307,7 +307,8 @@ def policy_constants(text: str | None) -> dict:
     except SyntaxError as exc:
         raise _Unreadable(f"policy.py does not parse ({exc.msg})") from None
     out = {}
-    plain_date = _date_is_datetimes(tree)
+    facts = _Bindings(tree)
+    plain_date = facts.date_is_datetimes()
     for node in tree.body:
         targets = []
         if isinstance(node, ast.Assign):
@@ -319,55 +320,127 @@ def policy_constants(text: str | None) -> dict:
                 out[t.id] = _dated(value) if plain_date else _NOT_A_DATE
             elif isinstance(t, ast.Name) and t.id in LOCK_NAMES:
                 out[t.id] = _literal(value)
-    for name in _changed_after(tree):
-        if name in out:
-            out[name] = _NOT_A_DATE if name in LOCK_DATED else ("<changed after its literal>",)
+    for name in list(out):
+        if not facts.only_its_literal(name):
+            out[name] = _NOT_A_DATE if name in LOCK_DATED else (_CHANGED,)
     return out
 
 
-_MUTATORS = frozenset({"add", "update", "discard", "remove", "pop", "popitem", "clear", "setdefault", "append",
-                       "extend", "insert", "difference_update", "intersection_update", "symmetric_difference_update",
-                       "__setitem__", "__delitem__", "__ior__", "__iand__", "__isub__", "__ixor__"})
+_CHANGED = "<not only its literal>"
+# Builtins that copy or read what they are given (never keep or change it).
+_READERS = frozenset({"sorted", "len", "set", "frozenset", "list", "tuple", "dict", "any", "all", "min", "max",
+                      "str", "repr", "bool", "enumerate", "iter", "next", "reversed", "isinstance"})
+_READ_METHODS = frozenset({"get", "items", "keys", "values", "copy", "union", "intersection", "difference",
+                           "symmetric_difference", "issubset", "issuperset", "isdisjoint", "count", "index"})
+# Anything that can reach a module name without naming it: then no binding count holds.
+_REACHERS = frozenset({"globals", "vars", "locals", "exec", "eval", "setattr", "delattr", "__import__", "compile"})
 
 
-def _changed_after(tree) -> set:
-    """Lock-table names the module changes anywhere other than their plain assignment (beta.6): an item
-    set or deleted, an augmented assignment, a mutating method call, or a `global` statement. Such a
-    table is not the literal policy_constants reads, so it compares as changed."""
-    out = set()
-    for node in ast.walk(tree):
-        if isinstance(node, (ast.Subscript, ast.Attribute)) and isinstance(node.ctx, (ast.Store, ast.Del)) \
-                and isinstance(node.value, ast.Name) and node.value.id in LOCK_NAMES:
-            out.add(node.value.id)
-        elif isinstance(node, ast.AugAssign) and isinstance(node.target, ast.Name) and node.target.id in LOCK_NAMES:
-            out.add(node.target.id)
-        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in _MUTATORS \
-                and isinstance(node.func.value, ast.Name) and node.func.value.id in LOCK_NAMES:
-            out.add(node.func.value.id)
-        elif isinstance(node, (ast.Global, ast.Nonlocal)):
-            out.update(n for n in node.names if n in LOCK_NAMES)
-    return out
+class _Bindings:
+    """How a module binds and uses its names (beta.6, B7 review): one walk, scope-aware.
 
+    A name is bound at module level by any Store or Del of it outside a function or class body (any
+    statement, nested or not, tuple, walrus and for targets included), an import or a star import, a
+    def or class, an except or match capture, or a `global` statement anywhere. A lock table is read
+    as its literal only when the module binds it exactly once, by one top-level `NAME = literal`, never
+    names it in `global`, and only reads it where it is used (an item, `in`, a read-only method, a copying
+    builtin, iteration, an operator; a number may be read anywhere). A star import or a call that reaches names indirectly (globals(), exec, setattr
+    and the like) makes no name reliable."""
 
-def _date_is_datetimes(tree) -> bool:
-    """True when the module's only top-level binding of the name `date` is `from datetime import date`
-    (so date(Y, M, D) in a dated table is the standard date)."""
-    imported, other = False, False
-    for node in tree.body:
-        if isinstance(node, ast.ImportFrom) and any((a.asname or a.name) == "date" for a in node.names):
-            if node.module == "datetime" and node.level == 0 and any(a.name == "date" and (a.asname or a.name) == "date"
-                                                                    for a in node.names):
-                imported = True
-            else:
-                other = True
-        elif isinstance(node, ast.Import) and any((a.asname or a.name.split(".")[0]) == "date" for a in node.names):
-            other = True
-        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and node.name == "date":
-            other = True
-        elif isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign, ast.For, ast.With, ast.Try, ast.If)):
-            if any(isinstance(n, ast.Name) and n.id == "date" and isinstance(n.ctx, ast.Store) for n in ast.walk(node)):
-                other = True
-    return imported and not other
+    def __init__(self, tree):
+        self.count: Counter = Counter()          # module-level bindings
+        self.top_literal: Counter = Counter()    # top-level NAME = value / NAME: T = value
+        self.date_import = 0                     # top-level `from datetime import date` (unaliased)
+        self.globals: set = set()
+        self.loose_use: set = set()              # a lock name used where it could be kept or changed
+        self.poisoned = False
+        for node in tree.body:
+            if isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None:
+                tg = node.targets if isinstance(node, ast.Assign) else [node.target]
+                if len(tg) == 1 and isinstance(tg[0], ast.Name):
+                    self.top_literal[tg[0].id] += 1
+            if isinstance(node, ast.ImportFrom) and node.module == "datetime" and node.level == 0:
+                self.date_import += sum(1 for a in node.names if a.name == "date" and a.asname is None)
+        self._parents = {}
+        for parent in ast.walk(tree):
+            for child in ast.iter_child_nodes(parent):
+                self._parents[child] = parent
+        self._visit(tree, local=False)
+
+    def _bind(self, name: str, local: bool, declared: set):
+        if not local or name in declared:
+            self.count[name] += 1
+
+    def _visit(self, node, local: bool, declared: frozenset = frozenset()):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+            if not isinstance(node, ast.Lambda):
+                self._bind(node.name, local, declared)
+                for d in node.decorator_list:
+                    self._visit(d, local, declared)
+            if not isinstance(node, ast.ClassDef):
+                for d in node.args.defaults + [x for x in node.args.kw_defaults if x is not None]:
+                    self._visit(d, local, declared)
+            inner = frozenset(n for sub in ast.walk(node) if isinstance(sub, (ast.Global, ast.Nonlocal)) for n in sub.names)
+            body = node.body if isinstance(node.body, list) else [node.body]
+            extra = node.bases + [k.value for k in node.keywords] if isinstance(node, ast.ClassDef) else []
+            for x in extra:
+                self._visit(x, local, declared)
+            for stmt in body:
+                self._visit(stmt, True, inner)
+            return
+        if isinstance(node, (ast.Global, ast.Nonlocal)):
+            for n in node.names:
+                self.globals.add(n)
+                self.count[n] += 1
+        elif isinstance(node, ast.Name):
+            if isinstance(node.ctx, (ast.Store, ast.Del)):
+                self._bind(node.id, local, declared)
+            elif node.id in LOCK_NAMES and node.id not in LOCK_NUMBERS and not self._read_only(node):
+                # (a number cannot be changed through another name: any read of it is fine)
+                self.loose_use.add(node.id)
+            elif node.id in _REACHERS:
+                self.poisoned = True
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            for a in node.names:
+                if a.name == "*":
+                    self.poisoned = True
+                else:
+                    self._bind(a.asname or a.name.split(".")[0], local, declared)
+        elif isinstance(node, ast.ExceptHandler) and node.name:
+            self._bind(node.name, local, declared)
+        elif isinstance(node, (ast.MatchAs, ast.MatchStar)) and node.name:
+            self._bind(node.name, local, declared)
+        elif isinstance(node, ast.MatchMapping) and node.rest:
+            self._bind(node.rest, local, declared)
+        elif isinstance(node, ast.Attribute) and node.attr in ("__dict__", "modules"):
+            self.poisoned = True
+        for child in ast.iter_child_nodes(node):
+            self._visit(child, local, declared)
+
+    def _read_only(self, node) -> bool:
+        """A Load of a lock table that cannot keep or change it."""
+        p = self._parents.get(node)
+        if isinstance(p, ast.Subscript) and p.value is node:
+            return isinstance(p.ctx, ast.Load)
+        if isinstance(p, ast.Compare) and node in p.comparators:
+            return all(isinstance(op, (ast.In, ast.NotIn)) for op in p.ops)
+        if isinstance(p, ast.Attribute) and p.value is node and p.attr in _READ_METHODS:
+            return isinstance(self._parents.get(p), ast.Call) and self._parents[p].func is p
+        if isinstance(p, ast.Call) and node in p.args and isinstance(p.func, ast.Name) and p.func.id in _READERS:
+            return True
+        if isinstance(p, (ast.For, ast.comprehension)) and p.iter is node:
+            return True
+        if isinstance(p, (ast.BinOp, ast.FormattedValue)):
+            return True
+        return False
+
+    def only_its_literal(self, name: str) -> bool:
+        return (not self.poisoned and name not in self.globals and name not in self.loose_use
+                and self.count[name] == 1 and self.top_literal[name] == 1)
+
+    def date_is_datetimes(self) -> bool:
+        """`date` is bound once in the module, by a top-level `from datetime import date`."""
+        return not self.poisoned and "date" not in self.globals and self.count["date"] == 1 and self.date_import == 1
 
 
 def _fixed_date(node):
@@ -412,9 +485,10 @@ def _dated_weaker(name: str, bv, hv) -> list:
             out.append(f"{name}[{cid}] removed")
         elif cid not in bv:
             out.append(f"{name}[{cid}] added ({new})")
-        elif new == _NOT_A_DATE or old == _NOT_A_DATE:
-            if new != old:
-                out.append(f"{name}[{cid}]: {old} -> {new}")
+        elif new == _NOT_A_DATE:
+            out.append(f"{name}[{cid}]: {old} -> {new}")
+        elif old == _NOT_A_DATE:
+            out.append(f"{name}[{cid}]: {old} -> {new} (the base date could not be read)")
         elif new > old:
             out.append(f"{name}[{cid}]: {old} -> {new} (later)")
     return out
@@ -453,6 +527,8 @@ def _rule_policy(rel, base, head, out):
             continue
         if hv is None:
             out.append(Weakening("lock_set_smaller", rel, f"{name} removed"))
+        elif isinstance(hv, tuple):
+            out.append(Weakening("lock_set_smaller", rel, f"{name}: not only a literal table ({hv[0]})"))
         elif name in LOCK_SETS_SHRINK and isinstance(bv, frozenset):
             gone = bv - hv if isinstance(hv, frozenset) else bv
             if gone:
@@ -817,6 +893,8 @@ def _later(b, h) -> bool:
         return False
     if h is None:
         return True
+    if h == b or str(h) == str(b):
+        return False
     bd, hd = _as_date(b), _as_date(h)
     if hd is None:
         return True
@@ -842,11 +920,16 @@ def _unlisted(gid: str) -> dict:
         registry = strict_load((paths.central_config() / "agent-added.yml").read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, _Unreadable) as exc:
         raise _Unreadable(f"the unlisted modes cannot be read ({exc})") from None
+    except yaml.YAMLError as exc:
+        raise _Unreadable(f"the agent-added registry does not parse ({type(exc).__name__}): the unlisted modes "
+                          "cannot be read") from None
     gid = str(gid)
     if gid in _UNLISTED_IN_CODE:
         return {"mode": _UNLISTED_IN_CODE[gid]}
     u4 = consts.get("UNLISTED_4_0")
-    if isinstance(u4, dict) and isinstance(u4.get(gid), tuple) and u4[gid]:
+    if not isinstance(u4, dict):
+        return {"mode": "warn"}                       # not a literal table: the loosest, as for UNLISTED_DATED
+    if isinstance(u4.get(gid), tuple) and u4[gid]:
         return {"mode": str(u4[gid][0])}
     ud = consts.get("UNLISTED_DATED")
     if isinstance(ud, dict) and gid in ud:

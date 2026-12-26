@@ -264,17 +264,23 @@ def test_rollout_an_entry_added_over_the_unlisted_default(tmp_path):
     assert _roll_hits(tmp_path / "e", base, earlier) == []
 
 
-@pytest.mark.parametrize("value", ['"2027-3-1"', '"soon"', "20270301"])
+@pytest.mark.parametrize("value", ['"2027-01-0x"', '"01/01/2099"', '"2027-01-1"', '"2026"'])
 def test_rollout_a_date_that_is_not_a_date_is_a_weakening(tmp_path, value):
+    """Each value sorts before the base date as text (the old text comparison saw no change)."""
     before = ROLL.replace("PR-02: { mode: block }", "PR-02: { mode: block-new, backlog_blocks_from: 2027-01-10 }")
     after = before.replace("backlog_blocks_from: 2027-01-10", f"backlog_blocks_from: {value}")
     assert _roll_hits(tmp_path, before, after)
 
 
-def test_rollout_a_date_written_as_text_compares_as_a_date(tmp_path):
+def test_rollout_a_date_compares_as_a_date(tmp_path):
+    """The same day written as a date and time is not later (the old text comparison said it was); an
+    unchanged value is no change."""
     before = ROLL.replace("PR-02: { mode: block }", "PR-02: { mode: block-new, backlog_blocks_from: 2027-01-10 }")
-    assert _roll_hits(tmp_path, before, before.replace("2027-01-10 }", '"2027-01-09" }')) == []
+    assert _roll_hits(tmp_path, before, before.replace("2027-01-10 }", "2027-01-10 23:00:00 }")) == []
+    assert _roll_hits(tmp_path / "e", before, before.replace("2027-01-10 }", '"2027-01-09" }')) == []
     assert _roll_hits(tmp_path / "l", before, before.replace("2027-01-10 }", '"2027-01-11" }'))
+    odd = before.replace("2027-01-10 }", '"soon" }')
+    assert _roll_hits(tmp_path / "u", odd, odd + "  PR-03: { mode: block }\n") == []
 
 
 def test_rollout_unlisted_modes_equal_the_gates(monkeypatch):
@@ -315,3 +321,93 @@ def test_weaken_never_imports_policy():
     tree = ast.parse((HARNESS / "lib/harnesslib/weaken.py").read_text())
     names = [a.name for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) for a in n.names]
     assert "policy" not in names and "agentadded" not in names
+
+
+# ---------------------------------------------------------------- B7 review: the binding count
+
+@pytest.mark.parametrize("extra", [
+    'if True:\n    UNLISTED_DATED = {"PR-07-DOCKER": (date(2099, 1, 1), "x")}',
+    'try:\n    UNLISTED_DATED = {}\nexcept Exception:\n    pass',
+    'for UNLISTED_DATED in [{}]:\n    pass',
+    'with open(__file__) as UNLISTED_DATED:\n    pass',
+    'while False:\n    UNLISTED_DATED = {}',
+    'UNLISTED_DATED, X = {}, 1',
+    '(UNLISTED_DATED := {})',
+    'from os import UNLISTED_DATED',
+    'import os as UNLISTED_DATED',
+    'from os import *',
+    'ALIAS = UNLISTED_DATED',
+    'f(UNLISTED_DATED)',
+    'dict.update(UNLISTED_DATED, {"PR-99": (date(2027, 1, 1), "x")})',
+    'globals()["UNLISTED_DATED"] = {}',
+    'def f():\n    global UNLISTED_DATED\n    UNLISTED_DATED = {}',
+    'class UNLISTED_DATED:\n    pass',
+    'X = UNLISTED_DATED or {}',
+])
+def test_b7r_any_other_binding_or_use_of_a_table_is_seen(tmp_path, extra):
+    after = POLICY + "\n" + extra + "\n"
+    assert weaken.policy_constants(after)["UNLISTED_DATED"] != weaken.policy_constants(POLICY)["UNLISTED_DATED"]
+    assert any("UNLISTED_DATED" in w.detail for w in _policy_hits(tmp_path, after)), extra
+
+
+@pytest.mark.parametrize("extra", ['if True:\n    LOCKED = frozenset()', 'from x import LOCKED', 'f(LOCKED)',
+                                   'for MAX_WARN_DAYS in [999]:\n    pass'])
+def test_b7r_other_lock_tables_by_count_too(tmp_path, extra):
+    assert _policy_hits(tmp_path, POLICY + "\n" + extra + "\n"), extra
+
+
+@pytest.mark.parametrize("extra", [
+    'while False:\n    date = None',
+    'match 1:\n    case date:\n        pass',
+    '(date := None)',
+    'if True:\n    from other import date',
+    'try:\n    pass\nexcept Exception:\n    def date(*a):\n        return None',
+    'def f():\n    global date\n    date = None',
+    'from os import *',
+    'globals()["date"] = None',
+    'X = [1 for date in range(3)] if False else (date := None)',
+])
+def test_b7r_date_bound_again_anywhere_is_not_a_fixed_date(tmp_path, extra):
+    after = POLICY + "\n" + extra + "\n"
+    assert weaken.policy_constants(after)["UNLISTED_DATED"] == weaken._NOT_A_DATE
+    assert any("UNLISTED_DATED" in w.detail for w in _policy_hits(tmp_path, after)), extra
+
+
+@pytest.mark.parametrize("extra", [
+    'def f(date):\n    return date',                                # a parameter
+    'def f():\n    date = 1\n    return [date for date in range(2)]',   # a local and a comprehension variable
+    'class C:\n    date = None',                                  # a class attribute
+    'def g(x=UNLISTED_DATED.get("a")):\n    return sorted(LOCKED) + [k for k in UNLISTED_DATED]',
+    'Y = "PR-04" in LOCKED and len(UNLISTED_4_0) > 0 and MAX_WARN_DAYS + 1',
+    'Z = LOCKED | {"x"}',
+])
+def test_b7r_reads_and_locals_are_not_a_change(tmp_path, extra):
+    after = POLICY + "\n" + extra + "\n"
+    assert weaken.policy_constants(after) == weaken.policy_constants(POLICY)
+    assert _policy_hits(tmp_path, after) == []
+
+
+def test_b7r_a_base_marker_does_not_hide_a_further_change(tmp_path):
+    """The base already holds a value that is not a fixed date: the head changing it is still a hit."""
+    before = POLICY.replace(DOCKER_LINE, '"PR-07-DOCKER": (FAR, ')
+    after = POLICY.replace(DOCKER_LINE, '"PR-07-DOCKER": (OTHER, ')
+    assert any("UNLISTED_DATED" in w.detail for w in _policy_hits(tmp_path, after, before=before))
+    before = POLICY + "\nf(LOCKED)\n"
+    assert _policy_hits(tmp_path / "s", before + "g(LOCKED)\n", before=before)
+
+
+def test_unlisted_a_registry_that_does_not_parse_is_unreadable(tmp_path, monkeypatch):
+    reg = tmp_path / "cfg"
+    reg.mkdir()
+    (reg / "agent-added.yml").write_text("checks: [\n")
+    from harnesslib import paths
+    monkeypatch.setattr(paths, "central_config", lambda: reg)
+    found = _found(tmp_path / "r", {".harness/rollout.yml": ROLL}, {".harness/rollout.yml": _drop(ROLL, "PR-02")})
+    assert [w.rule for w in found] == ["unreadable"] and "does not parse" in found[0].detail
+
+
+def test_b4_an_empty_commit_list_is_an_error(monkeypatch):
+    ev = event(base_ref="feature/v4")
+    monkeypatch.setattr(prclass, "commits", lambda gh, repo, n, event=None: [])
+    _events, error = pinject.events_of(_ctx(None, ev))
+    assert "no commit listed" in error
