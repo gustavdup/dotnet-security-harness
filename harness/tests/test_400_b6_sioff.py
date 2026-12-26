@@ -118,6 +118,17 @@ def test_a_named_issue_that_does_not_exist_names_no_task(world, monkeypatch):
     assert rc == 0 and r.reason == health.OFF_REASON and not found
 
 
+def test_a_named_issue_that_was_deleted_names_no_task(world, monkeypatch):
+    """GitHub answers 410 Gone for a deleted issue: like 404, it names no task (no false ERROR)."""
+    monkeypatch.setenv(ghfacts.WRITERS_ENV, W.APP)
+    t = world.task_issue()
+    _team_pr(world, body=f"Follow-up to #{t}")
+    real = health._client
+    monkeypatch.setattr(health, "_client", lambda env: _IssueReadFails(real(env), t, 410))
+    rc, r, found = run(world)
+    assert rc == 0 and r.reason == health.OFF_REASON and not found
+
+
 def test_misuse_still_counts_a_job_token_pull_request_merged_by_the_harness(world, monkeypatch):
     """N4: misuse() keeps the full writer set: a github-actions[bot] pull request on a copilot/ branch,
     no other sign, merged by a harness identity, is merge_by_harness."""

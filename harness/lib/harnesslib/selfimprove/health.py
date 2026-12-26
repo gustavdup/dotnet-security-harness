@@ -696,8 +696,8 @@ def harness_pr(client, repo: str, pr: dict, item: dict, writers, agents=None, ex
         try:
             issue = client.request("GET", f"/repos/{repo}/issues/{ref}") or {}
         except ghmod.GitHubError as exc:
-            if exc.status == 404:
-                continue          # no such issue: names no task
+            if exc.status in (404, 410):
+                continue          # no such issue, or deleted (410 Gone): names no task
             raise                 # unread is not "not a task" (fail closed: HX-SELFIMPROVE ERROR)
         if ghfacts.is_task_issue(issue, writers):
             names_task = True
